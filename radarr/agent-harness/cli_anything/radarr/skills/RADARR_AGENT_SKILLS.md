@@ -52,6 +52,19 @@ cli-anything-radarr queue list [--json]
 ```
 Display current download queue items.
 
+**Response shape (Radarr v3):** the client unwraps the paginated envelope
+that `/api/v3/queue` returns, so `--json` gives you a flat list of
+download-client records. Each record has top-level fields like
+`title` (the release name, e.g. `"Movie.Name.2025.1080p.WEBRip.x264"`),
+`movieId`, `size` (bytes), `status` (`downloading`, `paused`, `completed`,
+`downloadClientUnavailable`), `timeleft`, `sizeleft`, `indexer`,
+`protocol`. A nested `movie` object appears only after the download has
+been linked to a library entry, so don't rely on it existing.
+
+**Note:** Radarr v3 paginates `/queue` with default `pageSize=20`. The
+CLI returns the first page only. For a full report, call the API
+directly with `?pageSize=500`.
+
 ### System Operations
 
 #### Check System Status

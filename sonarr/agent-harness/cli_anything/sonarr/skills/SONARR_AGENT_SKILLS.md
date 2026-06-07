@@ -60,6 +60,20 @@ cli-anything-sonarr queue list [--json]
 ```
 Display current download queue items.
 
+**Response shape (Sonarr v3):** the client unwraps the paginated envelope
+that `/api/v3/queue` returns, so `--json` gives you a flat list of
+download-client records. Each record has top-level fields like
+`title` (the release name, e.g. `"[Erai-raws] One Piece - 1162 [1080p]"`),
+`seriesId`, `episodeId`, `seasonNumber` (as a string), `size` (bytes),
+`status` (`downloading`, `paused`, `completed`, `downloadClientUnavailable`),
+`timeleft`, `sizeleft`, `indexer`, `protocol`. A nested `series` and
+`episode` object appears only after the download has been linked to a
+library entry, so don't rely on those existing.
+
+**Note:** Sonarr v3 paginates `/queue` with default `pageSize=20`. The
+CLI returns the first page only. For a full report across many items,
+call the API directly with `?pageSize=500`.
+
 ### System Operations
 
 #### Check System Status
