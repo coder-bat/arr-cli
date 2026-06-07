@@ -114,13 +114,30 @@ def search_series(term, output_json):
 @click.argument("tvdb_id", type=int)
 @click.option("--quality-profile", type=int, default=1, help="Quality profile ID")
 @click.option("--root-folder", default="/tv", help="Root folder path")
+@click.option(
+    "--monitor",
+    default="all",
+    type=click.Choice(["all", "future", "missing", "existing", "none"]),
+    help="addOptions.monitor value",
+)
+@click.option(
+    "--no-search/--search",
+    default=True,
+    help="Whether to search for missing episodes after add",
+)
 @click.option("--json", "output_json", is_flag=True, help="Output as JSON")
-def add_series(tvdb_id, quality_profile, root_folder, output_json):
+def add_series(tvdb_id, quality_profile, root_folder, monitor, no_search, output_json):
     """Add a series."""
     try:
         client = get_client()
-        result = client.add_series(tvdb_id, quality_profile, root_folder)
-        
+        result = client.add_series(
+            tvdb_id,
+            quality_profile_id=quality_profile,
+            root_folder_path=root_folder,
+            monitor=monitor,
+            search_for_missing=not no_search,
+        )
+
         if output_json:
             click.echo(json.dumps(result, indent=2))
         else:
@@ -175,12 +192,34 @@ def list_queue(output_json):
                 return
             
             for item in items:
-                title = item.get("series", {}).get("title", "Unknown")
-                ep_info = item.get("episode", {})
-                season = ep_info.get("seasonNumber", "?")
-                episode = ep_info.get("episodeNumber", "?")
+                title = (
+                    item.get("series", {}).get("title")
+                    or item.get("title")
+                    or "Unknown"
+                )
+                ep_info = item.get("episode") or {}
+                # The /queue endpoint returns seasonNumber/episodeNumber as
+                # strings in Sonarr v3; the previous format string (:02d)
+                # blew up on those. Coerce to int when possible, fall back
+                # to "?" so the line still prints something useful.
+                raw_season = ep_info.get("seasonNumber", "?")
+                raw_episode = ep_info.get("episodeNumber", "?")
+                try:
+                    season = f"{int(raw_season):02d}"
+                except (TypeError, ValueError):
+                    season = str(raw_season)
+                try:
+                    episode = f"{int(raw_episode):02d}"
+                except (TypeError, ValueError):
+                    episode = str(raw_episode)
                 progress = item.get("status", "Unknown")
-                click.echo(f"• {title} S{season:02d}E{episode:02d} - {progress}")
+                if ep_info:
+                    click.echo(f"• {title} S{season}E{episode} - {progress}")
+                else:
+                    # Queue entries are release records, not yet tied to
+                    # an episode. Show the release title and size instead.
+                    size_gb = (item.get("size", 0) or 0) / (1024 ** 3)
+                    click.echo(f"• {title} ({size_gb:.1f} GB) - {progress}")
     except Exception as e:
         click.secho(f"Error: {str(e)}", fg="red")
 

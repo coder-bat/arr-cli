@@ -115,12 +115,22 @@ def search_movie(term, output_json):
 @click.argument("tmdb_id", type=int)
 @click.option("--quality-profile", type=int, default=1, help="Quality profile ID")
 @click.option("--root-folder", default="/movies", help="Root folder path")
+@click.option(
+    "--no-search/--search",
+    default=True,
+    help="Whether to search for the movie after add",
+)
 @click.option("--json", "output_json", is_flag=True, help="Output as JSON")
-def add_movie(tmdb_id, quality_profile, root_folder, output_json):
+def add_movie(tmdb_id, quality_profile, root_folder, no_search, output_json):
     """Add a movie."""
     try:
         client = get_client()
-        result = client.add_movie(tmdb_id, quality_profile, root_folder)
+        result = client.add_movie(
+            tmdb_id,
+            quality_profile_id=quality_profile,
+            root_folder_path=root_folder,
+            search_for_movie=not no_search,
+        )
         
         if output_json:
             click.echo(json.dumps(result, indent=2))
@@ -153,9 +163,19 @@ def list_queue(output_json):
                 return
             
             for item in items:
-                title = item.get("movie", {}).get("title", "Unknown")
+                title = (
+                    item.get("movie", {}).get("title")
+                    or item.get("title")
+                    or "Unknown"
+                )
                 progress = item.get("status", "Unknown")
-                click.echo(f"• {title} - {progress}")
+                # Queue entries are download-client records; show size if
+                # the movie link isn't there yet.
+                if item.get("movie"):
+                    click.echo(f"• {title} - {progress}")
+                else:
+                    size_gb = (item.get("size", 0) or 0) / (1024 ** 3)
+                    click.echo(f"• {title} ({size_gb:.1f} GB) - {progress}")
     except Exception as e:
         click.secho(f"Error: {str(e)}", fg="red")
 
