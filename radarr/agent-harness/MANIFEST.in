@@ -1,0 +1,2 @@
+recursive-include cli_anything/radarr *.md
+recursive-include cli_anything/radarr *.py

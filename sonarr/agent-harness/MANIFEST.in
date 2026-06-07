@@ -1,0 +1,2 @@
+recursive-include cli_anything/sonarr *.md
+recursive-include cli_anything/sonarr *.py
