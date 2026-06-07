@@ -27,22 +27,29 @@ class RadarrAPIClient:
 
     def _request(self, method: str, endpoint: str, **kwargs) -> Dict[str, Any]:
         """Make API request to Radarr.
-        
+
         Args:
             method: HTTP method (GET, POST, PUT, DELETE)
             endpoint: API endpoint (without base URL)
             **kwargs: Additional arguments to pass to requests
-            
+
         Returns:
             Response JSON as dictionary
-            
+
         Raises:
-            requests.exceptions.RequestException: On request failure
+            requests.exceptions.HTTPError: On non-2xx response (with body in args[0])
         """
         url = f"{self.base_url}/{endpoint}"
         response = self.session.request(method, url, **kwargs)
-        response.raise_for_status()
-        
+        if not response.ok:
+            try:
+                detail = response.json()
+            except Exception:
+                detail = response.text
+            raise requests.exceptions.HTTPError(
+                f"{response.status_code} {response.reason} for {method} {url}: {detail}",
+                response=response,
+            )
         if response.text:
             return response.json()
         return {}
@@ -59,15 +66,57 @@ class RadarrAPIClient:
         """Search for movie by term."""
         return self._request("GET", "movie/lookup", params={"term": term})
 
-    def add_movie(self, tmdb_id: int, quality_profile_id: int = 1, root_folder_path: str = "/movies") -> Dict[str, Any]:
-        """Add movie to Radarr."""
-        data = {
-            "tmdbId": tmdb_id,
-            "qualityProfileId": quality_profile_id,
-            "rootFolderPath": root_folder_path,
-            "monitored": True,
+    def add_movie(
+        self,
+        tmdb_id: int,
+        quality_profile_id: int = 1,
+        root_folder_path: str = "/movies",
+        monitor: bool = True,
+        search_for_movie: bool = True,
+    ) -> Dict[str, Any]:
+        """Add movie to Radarr.
+
+        Same pattern as Sonarr: POST /movie on Radarr v4 rejects bare
+        {tmdbId, ...} payloads with 400. We do a term-less lookup and merge.
+
+        Args:
+            tmdb_id: TMDB id of the movie to add.
+            quality_profile_id: Radarr qualityProfileId (default 1).
+            root_folder_path: Radarr rootFolderPath (default /movies).
+            monitor: Whether to monitor the movie for future upgrades/releases.
+            search_for_movie: If True, kick off a search after add.
+        """
+        lookup_hits = self._request(
+            "GET", "movie/lookup", params={"term": f"tmdb:{tmdb_id}"}
+        )
+        if not lookup_hits:
+            lookup_hits = self._request(
+                "GET", "movie/lookup", params={"term": str(tmdb_id)}
+            )
+        candidates: List[Dict[str, Any]] = [
+            h for h in (lookup_hits or []) if isinstance(h, dict)
+        ]
+        match: Optional[Dict[str, Any]] = next(
+            (h for h in candidates if h.get("tmdbId") == tmdb_id), None
+        )
+        if match is None and candidates:
+            match = candidates[0]
+        if match is None:
+            raise ValueError(
+                f"No movie found for TMDB id {tmdb_id} via /movie/lookup"
+            )
+
+        match["qualityProfileId"] = quality_profile_id
+        match["rootFolderPath"] = root_folder_path
+        match["monitored"] = monitor
+        match["addOptions"] = {
+            "monitor": monitor,
+            "searchForMovie": search_for_movie,
         }
-        return self._request("POST", "movie", json=data)
+        for k in ("id", "statistics", "remotePoster"):
+            match.pop(k, None)
+
+        return self._request("POST", "movie", json=match)
 
     def delete_movie(self, movie_id: int, delete_files: bool = False) -> None:
         """Delete movie from Radarr."""
@@ -75,8 +124,21 @@ class RadarrAPIClient:
         self._request("DELETE", f"movie/{movie_id}", params=params)
 
     def get_queue(self) -> List[Dict[str, Any]]:
-        """Get download queue."""
-        return self._request("GET", "queue")
+        """Get download queue.
+
+        Radarr v3's /queue endpoint returns a paginated envelope of the form
+        {page, pageSize, sortKey, sortDirection, totalRecords, records: [...]}.
+        The CLI consumers expect a flat list, so we unwrap ``records`` here.
+        Older / newer Radarr variants that return a bare list pass through
+        unchanged.
+        """
+        response = self._request("GET", "queue")
+        if isinstance(response, dict) and "records" in response:
+            records = response["records"]
+            return records if isinstance(records, list) else []
+        if isinstance(response, list):
+            return response
+        return []
 
     def get_quality_profiles(self) -> List[Dict[str, Any]]:
         """Get quality profiles."""
