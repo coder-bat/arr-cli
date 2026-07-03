@@ -108,9 +108,14 @@ class RadarrAPIClient:
 
         match["qualityProfileId"] = quality_profile_id
         match["rootFolderPath"] = root_folder_path
-        match["monitored"] = monitor
+        match["monitored"] = bool(monitor)
+        # Radarr v6 (e.g. 6.2.1) expects addOptions.monitor to be a
+        # MonitorTypes enum string (movieOnly | movieAndCollection),
+        # not a raw bool — sending True yields 400 "JSON value could not
+        # be converted to NzbDrone.Core.Movies.MonitorTypes".
+        monitor_value = "movieOnly" if monitor else "movieAndCollection"
         match["addOptions"] = {
-            "monitor": monitor,
+            "monitor": monitor_value,
             "searchForMovie": search_for_movie,
         }
         for k in ("id", "statistics", "remotePoster"):
